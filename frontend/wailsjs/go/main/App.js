@@ -18,6 +18,10 @@ export function ImportRun(arg1, arg2) {
   return window['go']['main']['App']['ImportRun'](arg1, arg2);
 }
 
+export function ImportSwagger(arg1) {
+  return window['go']['main']['App']['ImportSwagger'](arg1);
+}
+
 export function ListFlows() {
   return window['go']['main']['App']['ListFlows']();
 }

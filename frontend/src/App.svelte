@@ -16,6 +16,8 @@
     CircleNotch,
     Check,
     DownloadSimple,
+    Sliders,
+    FileCode,
   } from 'phosphor-svelte';
   import {
     StartTest,
@@ -36,6 +38,8 @@
   import ImportModal from './components/ImportModal.svelte';
   import ComposeModal from './components/ComposeModal.svelte';
   import InfoSheet from './components/InfoSheet.svelte';
+  import SwaggerImportModal from './components/SwaggerImportModal.svelte';
+  import VariablesPanel from './components/VariablesPanel.svelte';
   import logoUrl from './assets/images/loadcell.png';
   import type {
     Metrics,
@@ -47,6 +51,7 @@
     SavedFlowT,
     CurveType,
     CurvePt,
+    Variable,
   } from './types';
   import { METHODS } from './types';
 
@@ -68,6 +73,66 @@
   }
   function handleDocKey(e: KeyboardEvent) {
     if (methodOpen && e.key === 'Escape') methodOpen = false;
+  }
+
+  // ─── Variables — Postman-style {{name}} substitution ──────────────────
+  // Variables are persisted to localStorage and resolved in the frontend
+  // BEFORE the request reaches the Go engine (which handles built-in tokens).
+  const VAR_STORAGE_KEY = 'lc.variables';
+
+  function loadVariables(): Variable[] {
+    try {
+      if (typeof localStorage === 'undefined') return [];
+      const raw = localStorage.getItem(VAR_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return (parsed as any[]).filter(
+        (v) => typeof v.name === 'string' && typeof v.value === 'string'
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  let variables: Variable[] = loadVariables();
+  let variablesOpen = false;
+
+  // Persist to localStorage whenever `variables` changes.
+  $: if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(VAR_STORAGE_KEY, JSON.stringify(variables));
+    } catch {}
+  }
+
+  $: activeVarCount = variables.filter((v) => v.enabled && v.name.trim()).length;
+
+  // Replace {{name}} with its value for every enabled variable. Runs before
+  // the Go engine renders built-in tokens so user vars can themselves contain
+  // {{uuid}}, {{seq}}, etc. Last matching enabled variable wins.
+  function resolveVariables(text: string): string {
+    if (!text || variables.length === 0) return text;
+    let result = text;
+    for (const v of variables) {
+      if (!v.enabled || !v.name.trim()) continue;
+      const escaped = v.name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`\\{\\{\\s*${escaped}\\s*\\}\\}`, 'g');
+      result = result.replace(re, v.value);
+    }
+    return result;
+  }
+
+  // ─── Swagger import modal ────────────────────────────────────────────
+  let swaggerOpen = false;
+
+  async function onSwaggerImported(reqs: main.SavedRequest[]) {
+    await refreshList();
+    // Load the first imported request into the editor so the user can review it.
+    if (reqs.length > 0) {
+      const first = requests.find((r) => r.id === reqs[0].id) ?? reqs[0];
+      loadRequest(first as main.SavedRequest);
+      if (view === 'results') view = 'request';
+    }
   }
 
   // ─── Request-builder state ───────────────────────────────────────────
@@ -124,15 +189,17 @@
     sampleErr = '';
     sending = true;
     try {
+      // Resolve user-defined variables before sending. Built-in tokens
+      // ({{uuid}}, {{seq}}, etc.) are handled by the Go engine.
       const req = main.SavedRequest.createFrom({
         id: currentId,
         name: reqName,
         method: reqMethod,
-        url: reqUrl,
+        url: resolveVariables(reqUrl),
         headers: reqHeaders
           .filter((h) => h.key.trim() !== '')
-          .map((h) => ({ key: h.key, value: h.value })),
-        body: reqBody,
+          .map((h) => ({ key: h.key, value: resolveVariables(h.value) })),
+        body: resolveVariables(reqBody),
       });
       sampleResp = await SendSample(req);
       respTab = 'body';
@@ -207,28 +274,47 @@
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  // Token recognizer. Mirrors the Go parser (tmpl/tmpl.go) — anything not
-  // matched here is treated as literal text, so a typo like "{randInt:1:5}"
-  // simply doesn't get highlighted, signaling to the user that it won't
-  // render as a token. Whitespace inside the braces is tolerated to match
-  // Go-side trimming.
-  const TOKEN_RE = /\{\{\s*(uuid|seq|nowMs|randInt:\s*-?\d+\s*:\s*-?\d+)\s*\}\}/g;
+  // Built-in token regex. Matches the same set the Go engine (tmpl/tmpl.go)
+  // recognises so the highlight honestly reflects what will render.
+  const BUILTIN_TOKEN_RE = /\{\{\s*(uuid|seq|nowMs|randInt:\s*-?\d+\s*:\s*-?\d+)\s*\}\}/g;
 
-  function highlightTokens(htmlOrText: string): string {
-    return htmlOrText.replace(TOKEN_RE, (match, inner: string) => {
+  // Highlight built-in tokens (green .lt-tok) and user-defined variable
+  // references (amber .lt-var) in a single pipeline. Unknown {{...}} stay
+  // as plain text — the visual absence of a highlight signals the user that
+  // the token won't render.
+  function highlightTokens(htmlOrText: string, vars: Variable[]): string {
+    // Build a lookup of enabled, non-empty variable names. Filter out
+    // names that collide with built-ins so we never double-wrap.
+    const BUILTIN_NAMES = new Set(['uuid', 'seq', 'nowMs']);
+    const varNames = new Set(
+      vars
+        .filter((v) => v.enabled && v.name.trim() && !BUILTIN_NAMES.has(v.name.trim()) && !v.name.trim().startsWith('randInt:'))
+        .map((v) => v.name.trim())
+    );
+
+    // Phase 1 — wrap built-in tokens.
+    const afterBuiltins = htmlOrText.replace(BUILTIN_TOKEN_RE, (match, inner: string) => {
       if (inner.startsWith('randInt:')) {
         const nums = inner
           .slice('randInt:'.length)
           .split(':')
           .map((p) => parseInt(p.trim(), 10));
-        // Reject inverted ranges (min > max) — the Go parser also rejects
-        // these, so the highlight stays honest about what will render.
         if (nums.length !== 2 || nums.some(Number.isNaN) || nums[0] > nums[1]) {
-          return match;
+          return match; // invalid range, no highlight
         }
       }
       return `<span class="lt-tok">${match}</span>`;
     });
+
+    // Phase 2 — wrap user variable references. Sort longer names first so
+    // {{baseUrlV2}} matches before {{baseUrl}} if both are defined.
+    if (varNames.size === 0) return afterBuiltins;
+    const sortedNames = [...varNames].sort((a, b) => b.length - a.length);
+    const namePattern = sortedNames
+      .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|');
+    const varRe = new RegExp(`\\{\\{\\s*(${namePattern})\\s*\\}\\}`, 'g');
+    return afterBuiltins.replace(varRe, (match) => `<span class="lt-var">${match}</span>`);
   }
 
   // Request body highlighting — overlay strategy: a styled <pre> sits behind
@@ -253,14 +339,14 @@
     return t.startsWith('{') || t.startsWith('[');
   })();
   // Layer order: HTML-escape → JSON highlight (if JSON-shaped) → token
-  // highlight. The token regex matches {{...}} sequences that survive both
-  // earlier steps untouched, so they compose without re-escaping.
+  // highlight (built-ins green, user vars amber). Reactive deps include
+  // `variables` so highlights refresh when variables are edited.
   $: reqBodyHighlight = reqBody
-    ? highlightTokens(reqBodyIsJson ? highlightJson(reqBody) : escapeHtml(reqBody))
+    ? highlightTokens(reqBodyIsJson ? highlightJson(reqBody) : escapeHtml(reqBody), variables)
     : '';
-  $: reqUrlHighlight = reqUrl ? highlightTokens(escapeHtml(reqUrl)) : '';
+  $: reqUrlHighlight = reqUrl ? highlightTokens(escapeHtml(reqUrl), variables) : '';
   $: hValueHighlights = reqHeaders.map((h) =>
-    h.value ? highlightTokens(escapeHtml(h.value)) : ''
+    h.value ? highlightTokens(escapeHtml(h.value), variables) : ''
   );
 
   // Keep overlay scroll in lockstep with the textarea so highlighted spans
@@ -1196,7 +1282,8 @@
     const m: Record<string, string> = {};
     for (const h of reqHeaders) {
       const k = h.key.trim();
-      if (k) m[k] = h.value;
+      // Resolve user variables in header values; built-ins handled by engine.
+      if (k) m[k] = resolveVariables(h.value);
     }
     return m;
   }
@@ -1216,26 +1303,27 @@
       // engine ignores url/method/headers/body when Steps is non-empty,
       // but we leave them as placeholders since createFrom validates
       // shape rather than meaning.
+      // User variables are resolved here; engine handles built-in tokens.
       const stepsPayload = activeFlow
         ? activeFlowSteps.map((r) => ({
-            url: r.url,
+            url: resolveVariables(r.url),
             method: r.method,
             headers: (r.headers || []).reduce<Record<string, string>>(
               (acc, h) => {
-                if (h.key) acc[h.key] = h.value;
+                if (h.key) acc[h.key] = resolveVariables(h.value);
                 return acc;
               },
               {}
             ),
-            body: r.body || '',
+            body: resolveVariables(r.body || ''),
           }))
         : [];
       await StartTest(
         engine.Config.createFrom({
-          url: activeFlow ? '' : reqUrl,
+          url: activeFlow ? '' : resolveVariables(reqUrl),
           method: activeFlow ? '' : reqMethod,
           headers: activeFlow ? {} : buildHeaderMap(),
-          body: activeFlow ? '' : reqBody,
+          body: activeFlow ? '' : resolveVariables(reqBody),
           steps: stepsPayload,
           mode,
           concurrency,
@@ -1785,6 +1873,14 @@
         <div class="side-section">
           <div class="side-head">
             <span class="side-title">Saved requests</span>
+            <button
+              class="side-action"
+              type="button"
+              on:click={() => (swaggerOpen = true)}
+              title="Import endpoints from a Swagger / OpenAPI spec"
+            >
+              <FileCode size={12} weight="duotone" /> Swagger
+            </button>
             <button class="side-new" type="button" on:click={newRequest} title="New request">
               <Plus size={11} weight="duotone" /> New
             </button>
@@ -1953,6 +2049,18 @@
               {saveHint}
             </span>
           {/if}
+          <button
+            class="btn btn-ghost vars-btn"
+            type="button"
+            on:click={() => (variablesOpen = true)}
+            title="Manage environment variables"
+          >
+            <Sliders size={13} weight="duotone" />
+            Variables
+            {#if activeVarCount > 0}
+              <span class="vars-count-badge">{activeVarCount}</span>
+            {/if}
+          </button>
           <button class="btn btn-ghost" type="button" on:click={saveCurrent} disabled={running}>
             <FloppyDisk size={13} weight="duotone" /> Save
           </button>
@@ -2025,7 +2133,8 @@
       </div>
 
       <div class="tokens-hint">
-        <span class="tokens-hint-label">Dynamic tokens</span>
+        <span class="tokens-hint-label">Tokens</span>
+        <code title="Your variables — click Variables to define" class:has-vars={activeVarCount > 0}>{'{{'}var{'}}'}</code>
         <code title="Random UUID v4 — each occurrence rolls independently">{'{{uuid}}'}</code>
         <code title="Counter that grows 1, 2, 3 per request — shared across occurrences in one render">{'{{seq}}'}</code>
         <code title="Current Unix time in milliseconds — snapshotted once per request">{'{{nowMs}}'}</code>
@@ -2799,6 +2908,8 @@
     seed={composeSeed}
     onSaved={onFlowSaved}
   />
+  <SwaggerImportModal bind:open={swaggerOpen} onImported={onSwaggerImported} />
+  <VariablesPanel bind:open={variablesOpen} bind:variables />
 </main>
 
 <style>
@@ -3834,6 +3945,39 @@
     border-radius: 2px;
     box-shadow: inset 0 -1px 0 rgba(72, 89, 65, 0.35);
   }
+  /* User-defined variable reference — amber to distinguish from built-in tokens */
+  :global(.lt-var) {
+    background: rgba(181, 143, 64, 0.20);
+    color: #7a5a18;
+    border-radius: 2px;
+    box-shadow: inset 0 -1px 0 rgba(138, 114, 54, 0.40);
+  }
+
+  /* Variables button in the save-row */
+  .vars-btn { font-size: 12px; position: relative; }
+  .vars-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    background: var(--accent);
+    color: #fff;
+    border-radius: 8px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    margin-left: 2px;
+  }
+
+  /* "has-vars" highlight on the {{var}} chip in the tokens-hint row */
+  .tokens-hint code.has-vars {
+    background: rgba(181, 143, 64, 0.15);
+    border-color: rgba(138, 114, 54, 0.35);
+    color: #7a5a18;
+  }
+
   .tokens-hint {
     display: flex;
     align-items: center;
