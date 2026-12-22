@@ -74,19 +74,6 @@ Grab a prebuilt binary for your OS:
 
 All releases live at [github.com/RobiMez/loadcell/releases](https://github.com/RobiMez/loadcell/releases).
 
-### macOS Gatekeeper
-
-The binary isn't notarized yet, so the first launch shows
-*"cannot be opened because the developer cannot be verified."* Either:
-
-```bash
-# Right-click → Open works too, but this is one command:
-xattr -dr com.apple.quarantine /Applications/loadcell.app
-```
-
-Or right-click `loadcell.app` → **Open** → confirm in the dialog. After the
-first launch, macOS remembers your choice.
-
 ---
 
 ## Build from source

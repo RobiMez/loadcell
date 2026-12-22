@@ -57,6 +57,6 @@ The frontend builds its own per-tick `Sample` history (`runs.go` mirrors this sh
 
 ## Release
 
-`.github/workflows/release.yml` is the only ship path — manual `workflow_dispatch` with a version tag, builds all three platforms, uploads three artifacts (`loadcell-darwin-universal.tar.gz`, `loadcell-linux-amd64.tar.gz`, `loadcell-windows-amd64.zip`), and publishes a GitHub release. macOS binaries are **not** notarized; the README documents the `xattr -dr com.apple.quarantine` workaround.
+`.github/workflows/release.yml` is the only ship path — manual `workflow_dispatch` with a version tag, builds all three platforms, uploads three artifacts (`loadcell-darwin-universal.tar.gz`, `loadcell-linux-amd64.tar.gz`, `loadcell-windows-amd64.zip`), and publishes a GitHub release. The macOS app is signed with Brica Studio's Developer ID and notarized by `scripts/sign-macos.sh`, which also runs locally after `wails build`; its header lists the environment variables it needs.
 
 `.github/workflows/pages.yml` publishes the static landing page in `site/` to GitHub Pages.
