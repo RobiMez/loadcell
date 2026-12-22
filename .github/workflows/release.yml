@@ -24,7 +24,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # Intel runner: macos-latest is Apple Silicon, and those runners were out
+          # of capacity (jobs dropped after 15 minutes). Either one can build the
+          # universal binary.
+          - os: macos-26-intel
             platform: darwin/universal
             name: macOS · universal
             artifact: loadcell-darwin-universal.tar.gz
@@ -72,7 +75,7 @@ jobs:
           wails build -platform ${{ matrix.platform }} -clean -trimpath
 
       - name: Sign and notarize · macOS
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos')
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -101,7 +104,7 @@ jobs:
           scripts/sign-macos.sh build/bin/loadcell.app
 
       - name: Package · macOS
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos')
         run: |
           cd build/bin
           tar -czf ../../${{ matrix.artifact }} loadcell.app
