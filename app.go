@@ -115,6 +115,14 @@ func (a *App) SaveFlow(f SavedFlow) (SavedFlow, error) {
 	return a.flows.Upsert(f)
 }
 
+// ImportSwagger parses an OpenAPI 2.0 (Swagger) or 3.0 spec in JSON or YAML
+// format and returns unsaved SavedRequest templates — one per path+method
+// combination. IDs are empty; the frontend saves the user-selected subset via
+// SaveRequest.
+func (a *App) ImportSwagger(contents string) ([]SavedRequest, error) {
+	return ParseSwagger(contents)
+}
+
 // DeleteFlow removes a saved flow by ID.
 func (a *App) DeleteFlow(id string) error {
 	if id == "" {

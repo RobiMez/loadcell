@@ -12,6 +12,8 @@ export function DeleteRun(arg1:string):Promise<void>;
 
 export function ImportRun(arg1:string,arg2:string):Promise<model.SavedRun>;
 
+export function ImportSwagger(arg1:string):Promise<Array<main.SavedRequest>>;
+
 export function ListFlows():Promise<Array<main.SavedFlow>>;
 
 export function ListRequests():Promise<Array<main.SavedRequest>>;

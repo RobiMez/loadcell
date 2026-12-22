@@ -34,7 +34,7 @@ export type Sample = {
 
 export type FlowRunStep = { name: string; method: string; url: string };
 
-export type CurveType = 'linear' | 'exponential' | 'step';
+export type CurveType = "linear" | "exponential" | "step";
 
 export type CurvePt = {
   timeSecs: number;
@@ -44,7 +44,7 @@ export type CurvePt = {
 };
 
 export type RunConfig = {
-  mode: 'constant' | 'curve' | 'imported';
+  mode: "constant" | "curve" | "imported";
   concurrency: number;
   durationSecs: number;
   curve?: CurvePt[];
@@ -79,12 +79,20 @@ export type SavedFlowT = {
   updatedAt: string;
 };
 
+// A user-defined environment variable, substituted as {{name}} in URLs,
+// headers, and bodies before built-in tokens are rendered by the engine.
+export type Variable = {
+  name: string; // identifier — the part inside {{...}}
+  value: string; // literal replacement value
+  enabled: boolean;
+};
+
 export const METHODS = [
-  'GET',
-  'POST',
-  'PUT',
-  'PATCH',
-  'DELETE',
-  'HEAD',
-  'OPTIONS',
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
 ] as const;
