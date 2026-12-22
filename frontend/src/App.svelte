@@ -1206,8 +1206,24 @@
     await saveCurrent();
   }
 
+  // Deleting takes a second click on the same button within 3 seconds.
+  // window.confirm() can't be used: the macOS webview has no handler for JS
+  // dialogs, so it always returns false and nothing would ever be deleted.
+  let armedDelete = '';
+  let armedTimer: ReturnType<typeof setTimeout> | undefined;
+  function confirmDelete(key: string): boolean {
+    clearTimeout(armedTimer);
+    if (armedDelete === key) {
+      armedDelete = '';
+      return true;
+    }
+    armedDelete = key;
+    armedTimer = setTimeout(() => (armedDelete = ''), 3000);
+    return false;
+  }
+
   async function deleteRequest(id: string) {
-    if (!confirm('Delete this saved request?')) return;
+    if (!confirmDelete(`request:${id}`)) return;
     try {
       await DeleteRequest(id);
       if (id === currentId) newRequest();
@@ -1244,7 +1260,7 @@
   }
 
   async function deleteFlowEntry(id: string) {
-    if (!confirm('Delete this saved flow?')) return;
+    if (!confirmDelete(`flow:${id}`)) return;
     try {
       await DeleteFlow(id);
       if (activeFlow?.id === id) {
@@ -1898,8 +1914,14 @@
                     <span class="method m-{r.method.toLowerCase()}">{r.method}</span>
                     <span class="req-name">{r.name || 'Untitled'}</span>
                   </button>
-                  <button class="req-del" type="button" on:click={() => deleteRequest(r.id)} title="Delete">
-                    <Trash size={14} />
+                  <button
+                    class="req-del"
+                    class:armed={armedDelete === `request:${r.id}`}
+                    type="button"
+                    on:click={() => deleteRequest(r.id)}
+                    title={armedDelete === `request:${r.id}` ? 'Click again to delete' : 'Delete'}
+                  >
+                    {#if armedDelete === `request:${r.id}`}Delete?{:else}<Trash size={14} />{/if}
                   </button>
                 </li>
               {/each}
@@ -1935,8 +1957,14 @@
                   <button class="flow-edit" type="button" on:click|stopPropagation={() => openCompose(f)} title="Edit steps">
                     <Pencil size={12} weight="duotone" />
                   </button>
-                  <button class="flow-del" type="button" on:click|stopPropagation={() => deleteFlowEntry(f.id)} title="Delete flow">
-                    <Trash size={14} />
+                  <button
+                    class="flow-del"
+                    class:armed={armedDelete === `flow:${f.id}`}
+                    type="button"
+                    on:click|stopPropagation={() => deleteFlowEntry(f.id)}
+                    title={armedDelete === `flow:${f.id}` ? 'Click again to delete' : 'Delete flow'}
+                  >
+                    {#if armedDelete === `flow:${f.id}`}Delete?{:else}<Trash size={14} />{/if}
                   </button>
                 </li>
               {/each}
@@ -3332,6 +3360,17 @@
   .flow-del:hover {
     color: var(--err);
     opacity: 1;
+    background: rgba(120, 50, 50, 0.10);
+  }
+  .req-del.armed,
+  .flow-del.armed {
+    width: auto;
+    padding: 0 8px;
+    color: var(--err);
+    opacity: 1;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
     background: rgba(120, 50, 50, 0.10);
   }
   .empty-link {

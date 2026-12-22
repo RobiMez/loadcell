@@ -20,6 +20,7 @@
   // "Clear all" needs a second click. window.confirm() always returns false
   // in the macOS webview, which has no handler for JS dialogs.
   let confirmClear = false;
+  let confirmTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Sync local rows from the prop when the modal opens. This goes through a
   // function so `open` is the only reactive dependency: if `variables` were
@@ -63,8 +64,11 @@
   }
 
   function clearAll() {
+    clearTimeout(confirmTimer);
     if (!confirmClear) {
       confirmClear = true;
+      // A timeout, not blur: the macOS webview doesn't focus clicked buttons.
+      confirmTimer = setTimeout(() => (confirmClear = false), 3000);
       return;
     }
     confirmClear = false;
@@ -185,7 +189,7 @@
             <Plus size={12} weight="duotone" /> Add variable
           </button>
           {#if rows.some(r => r.name.trim())}
-            <button type="button" class="vars-clear-btn" on:click={clearAll} on:blur={() => (confirmClear = false)}>
+            <button type="button" class="vars-clear-btn" on:click={clearAll}>
               {confirmClear ? 'Click again to clear' : 'Clear all'}
             </button>
           {/if}
