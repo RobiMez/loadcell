@@ -19,6 +19,45 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// schemaType is a JSON Schema "type". OpenAPI 3.1 allows a list such as
+// ["string", "null"], in which case the first non-null entry is used.
+type schemaType string
+
+func (t *schemaType) UnmarshalJSON(b []byte) error {
+	var one string
+	if err := json.Unmarshal(b, &one); err == nil {
+		*t = schemaType(one)
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return err
+	}
+	*t = firstNonNull(many)
+	return nil
+}
+
+func (t *schemaType) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.SequenceNode {
+		var many []string
+		if err := n.Decode(&many); err != nil {
+			return err
+		}
+		*t = firstNonNull(many)
+		return nil
+	}
+	return n.Decode((*string)(t))
+}
+
+func firstNonNull(types []string) schemaType {
+	for _, t := range types {
+		if t != "null" {
+			return schemaType(t)
+		}
+	}
+	return ""
+}
+
 // ─── OpenAPI 2.0 (Swagger) types ─────────────────────────────────────────
 
 type oa2Doc struct {
@@ -57,7 +96,7 @@ type oa2Param struct {
 }
 
 type oa2Schema struct {
-	Type       string                `json:"type"       yaml:"type"`
+	Type       schemaType            `json:"type"       yaml:"type"`
 	Format     string                `json:"format"     yaml:"format"`
 	Ref        string                `json:"$ref"       yaml:"$ref"`
 	Example    interface{}           `json:"example"    yaml:"example"`
@@ -111,7 +150,7 @@ type oa3MediaType struct {
 }
 
 type oa3Schema struct {
-	Type       string                `json:"type"       yaml:"type"`
+	Type       schemaType            `json:"type"       yaml:"type"`
 	Format     string                `json:"format"     yaml:"format"`
 	Ref        string                `json:"$ref"       yaml:"$ref"`
 	Example    interface{}           `json:"example"    yaml:"example"`
@@ -324,7 +363,7 @@ func oa2SchemaExample(s *oa2Schema, depth int) interface{} {
 	if s.Example != nil {
 		return s.Example
 	}
-	return schemaExampleForType(s.Type, s.Format, func() interface{} {
+	return schemaExampleForType(string(s.Type), s.Format, func() interface{} {
 		if s.Items != nil {
 			return oa2SchemaExample(s.Items, depth+1)
 		}
@@ -497,7 +536,7 @@ func oa3SchemaExample(s *oa3Schema, depth int) interface{} {
 	if s.Example != nil {
 		return s.Example
 	}
-	return schemaExampleForType(s.Type, s.Format, func() interface{} {
+	return schemaExampleForType(string(s.Type), s.Format, func() interface{} {
 		if s.Items != nil {
 			return oa3SchemaExample(s.Items, depth+1)
 		}

@@ -17,11 +17,20 @@
   // parent stays in sync reactively.
   let rows: Variable[] = [];
 
-  // Sync local rows from prop whenever the modal opens.
-  $: if (open) {
+  // "Clear all" needs a second click. window.confirm() always returns false
+  // in the macOS webview, which has no handler for JS dialogs.
+  let confirmClear = false;
+
+  // Sync local rows from the prop when the modal opens. This goes through a
+  // function so `open` is the only reactive dependency: if `variables` were
+  // one too, every commit() would reset the rows and drop unnamed ones.
+  function syncOnOpen(isOpen: boolean) {
+    if (!isOpen) return;
+    confirmClear = false;
     rows = variables.map((v) => ({ ...v }));
     if (rows.length === 0) rows = [{ name: '', value: '', enabled: true }];
   }
+  $: syncOnOpen(open);
 
   function close() {
     open = false;
@@ -54,7 +63,11 @@
   }
 
   function clearAll() {
-    if (!confirm('Clear all variables?')) return;
+    if (!confirmClear) {
+      confirmClear = true;
+      return;
+    }
+    confirmClear = false;
     rows = [{ name: '', value: '', enabled: true }];
     commit();
   }
@@ -172,8 +185,8 @@
             <Plus size={12} weight="duotone" /> Add variable
           </button>
           {#if rows.some(r => r.name.trim())}
-            <button type="button" class="vars-clear-btn" on:click={clearAll}>
-              Clear all
+            <button type="button" class="vars-clear-btn" on:click={clearAll} on:blur={() => (confirmClear = false)}>
+              {confirmClear ? 'Click again to clear' : 'Clear all'}
             </button>
           {/if}
         </div>

@@ -112,12 +112,15 @@
   // {{uuid}}, {{seq}}, etc. Last matching enabled variable wins.
   function resolveVariables(text: string): string {
     if (!text || variables.length === 0) return text;
-    let result = text;
+    const values = new Map<string, string>();
     for (const v of variables) {
-      if (!v.enabled || !v.name.trim()) continue;
-      const escaped = v.name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (v.enabled && v.name.trim()) values.set(v.name.trim(), v.value);
+    }
+    let result = text;
+    for (const [name, value] of values) {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const re = new RegExp(`\\{\\{\\s*${escaped}\\s*\\}\\}`, 'g');
-      result = result.replace(re, v.value);
+      result = result.replace(re, () => value); // a function, so "$" stays literal
     }
     return result;
   }

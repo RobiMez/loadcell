@@ -173,6 +173,15 @@
       </div>
 
       <div class="modal-body">
+        <!-- Outside the {#if} so "Pick different file" can reach it too. -->
+        <input
+          type="file"
+          accept=".json,.yaml,.yml,application/json,text/yaml,text/plain"
+          class="hidden-file-input"
+          bind:this={inputEl}
+          on:change={onFile}
+        />
+
         {#if parsed.length === 0}
           <!-- Drop zone -->
           <p class="sw-lede">
@@ -210,14 +219,6 @@
             </div>
             <div class="sw-dz-hint">.json · .yaml · .yml</div>
           </div>
-
-          <input
-            type="file"
-            accept=".json,.yaml,.yml,application/json,text/yaml,text/plain"
-            class="hidden-file-input"
-            bind:this={inputEl}
-            on:change={onFile}
-          />
 
           {#if error}
             <p class="sw-error" role="alert">
