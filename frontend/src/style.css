@@ -1,3 +1,13 @@
+/* Bundled so the app makes no network requests of its own. Don't load fonts
+ * or other assets from a CDN: the README promises nothing leaves the machine. */
+@font-face {
+  font-family: "Lexend";
+  src: url("./assets/fonts/Lexend/Lexend-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
 /* ───── Logo-derived palette — forest green + white ─────
  * Two brand colors: #485941 (logo mark) on #ffffff. Everything else is a
  * tint or shade of the logo green; state colors are restrained earthtones
